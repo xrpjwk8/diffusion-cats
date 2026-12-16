@@ -15,6 +15,7 @@ from torchvision import datasets, transforms
 from torchvision.utils import save_image
 
 CAT = 3  # CIFAR-10 label index of "cat"
+DATA_DIR = "./data"  # CIFAR-10 download location (overridable by importers)
 DEVICE = ("cuda" if torch.cuda.is_available()
           else "mps" if torch.backends.mps.is_available() else "cpu")
 
@@ -111,7 +112,7 @@ class Diffusion:
 
 # ---------------------------------------------------------------- main
 def cat_dataset(train, tf):
-    ds = datasets.CIFAR10("./data", train=train, download=True, transform=tf)
+    ds = datasets.CIFAR10(DATA_DIR, train=train, download=True, transform=tf)
     return Subset(ds, [i for i, y in enumerate(ds.targets) if y == CAT])
 
 
