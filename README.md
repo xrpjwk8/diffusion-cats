@@ -79,6 +79,20 @@ python cat_diffusion2.py --stage finetune --gen 64
 python cat_diffusion2.py --stage finetune --check
 ```
 
+### 4. v3 (`cat_diffusion3.py`) - 64x64 고양이 (Oxford-IIIT Pet)
+CIFAR 32x32와 5000장이 병목이라고 판단해 해상도와 데이터를 바꿈.
+- 데이터: Oxford-IIIT Pet 고양이 12품종 2371장 -> 정사각형 중앙 크롭 후 64x64 (`prep_pets.py`). train 2134 / 검증 237. 개 사진은 사용하지 않음
+- 모델: v2와 같은 residual + attention U-Net을 `img=64`로 사용 (64/32/16/8 해상도, attention은 16x16과 8x8). 고양이 전용 단일 단계 학습
+- 학습: 에폭당 33스텝, 600에폭 약 2만 스텝 (`colab_diffusion3.ipynb`, 코드/데이터/체크포인트 모두 Drive)
+- 참고: 검증 고양이 중 학습 고양이와 거의 같은 사진(거리 0.21)이 있어 Pet 데이터에는 중복에 가까운 사진이 섞여 있음 -> 암기 검사 기준값을 볼 때 평균과 최솟값을 같이 봐야 함
+
+```bash
+python prep_pets.py --data-dir data/pets            # images.tar.gz + annotations.tar.gz 필요 (옥스퍼드 VGG 공식 배포처)
+python cat_diffusion3.py --epochs 600 --amp
+python cat_diffusion3.py --gen 64
+python cat_diffusion3.py --check 64
+```
+
 ## 배운 점
 - 무조건부(unconditional) 모델이라 "무엇을 그려라" 지정 불가. 학습 데이터 분포에서 샘플링
 - 한 장만 학습하면 그 그림을 외움. 여러 장을 봐야 새 이미지를 생성
