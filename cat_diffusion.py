@@ -82,9 +82,15 @@ class UNet(nn.Module):
 
 # ---------------------------------------------------------------- diffusion
 class Diffusion:
-    def __init__(self, timesteps=1000, beta_start=1e-4, beta_end=0.02, device=DEVICE):
-        self.T, self.device = timesteps, device
-        self.beta = torch.linspace(beta_start, beta_end, timesteps, device=device)
+    def __init__(self, timesteps=1000, beta_start=1e-4, beta_end=0.02, device=DEVICE,
+                 schedule="linear", clip=False):
+        self.T, self.device, self.clip = timesteps, device, clip
+        if schedule == "cosine":  # Nichol & Dhariwal 2021: alpha_hat(t) = cos^2((t/T+s)/(1+s) * pi/2)
+            s = 0.008
+            f = torch.cos((torch.arange(timesteps + 1, dtype=torch.float64) / timesteps + s) / (1 + s) * math.pi / 2) ** 2
+            self.beta = (1 - f[1:] / f[:-1]).clamp(max=0.999).float().to(device)
+        else:
+            self.beta = torch.linspace(beta_start, beta_end, timesteps, device=device)
         self.alpha = 1 - self.beta
         self.alpha_hat = torch.cumprod(self.alpha, dim=0)
 
@@ -105,7 +111,14 @@ class Diffusion:
             eps = model(x, t)
             a, ah, b = self.alpha[i], self.alpha_hat[i], self.beta[i]
             noise = torch.randn_like(x) if i > 0 else torch.zeros_like(x)
-            x = (x - (1 - a) / (1 - ah).sqrt() * eps) / a.sqrt() + b.sqrt() * noise
+            if self.clip:  # clip predicted x0 to [-1,1], then use the DDPM posterior mean
+                ah_prev = self.alpha_hat[i - 1] if i > 0 else torch.ones_like(ah)
+                x0 = ((x - (1 - ah).sqrt() * eps) / ah.sqrt()).clamp(-1, 1)
+                mean = (ah_prev.sqrt() * b / (1 - ah)) * x0 + (a.sqrt() * (1 - ah_prev) / (1 - ah)) * x
+                var = b * (1 - ah_prev) / (1 - ah)
+                x = mean + var.sqrt() * noise
+            else:
+                x = (x - (1 - a) / (1 - ah).sqrt() * eps) / a.sqrt() + b.sqrt() * noise
         model.train(was_training)
         return (x.clamp(-1, 1) + 1) / 2
 

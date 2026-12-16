@@ -5,7 +5,7 @@ python cat_diffusion3.py --epochs 600 --amp                   # train; rerun the
 python cat_diffusion3.py --gen 64                             # 64 samples from EMA weights
 python cat_diffusion3.py --check 64                           # nearest training cat for each of 64 samples
 
-Outputs go to --out (default runs/v3): ckpt.pt, samples_epN.png, samples_latest.png, gen_N.png, check.png
+Outputs go to --out (default runs/v3c): ckpt.pt, samples_epN.png, samples_latest.png, gen_N.png, check.png
 """
 import argparse, copy, math, time
 from pathlib import Path
@@ -49,7 +49,8 @@ def check(diff, ema, train, test, n, out):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data/pets/pets_cat64.npz")
-    ap.add_argument("--out", default="runs/v3")
+    ap.add_argument("--out", default="runs/v3c")
+    ap.add_argument("--schedule", choices=["linear", "cosine"], default="cosine")
     ap.add_argument("--epochs", type=int, default=600)
     ap.add_argument("--batch", type=int, default=64)
     ap.add_argument("--lr", type=float, default=2e-4)
@@ -82,7 +83,7 @@ def main():
         model.load_state_dict(ck["model"]); ema.load_state_dict(ck["ema"]); opt.load_state_dict(ck["opt"])
         start_ep, step = ck["epoch"], ck["step"]
         print(f"resumed from epoch {start_ep}")
-    diff = Diffusion()
+    diff = Diffusion(schedule=a.schedule, clip=a.schedule == "cosine")
     print(f"device: {DEVICE} | params: {sum(p.numel() for p in model.parameters())/1e6:.1f}M | cfg: {cfg}")
 
     train, test = load_data(a.data)
