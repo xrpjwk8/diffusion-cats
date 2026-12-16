@@ -9,6 +9,8 @@ DDPM(Denoising Diffusion Probabilistic Model)을 PyTorch로 처음부터 직접 
 | `diffusion01.py` | 첫 버전. 영상 보며 직접 작성한 DDPM + U-Net (63.1M 파라미터). 버그 수정본 |
 | `train01.py` | `diffusion01.py`용 학습 스크립트. CIFAR-10 전체 또는 임의 이미지 폴더, 체크포인트 이어학습 |
 | `cat_diffusion.py` | 고양이 전용 단독 파일. 작은 U-Net(15.8M) + GroupNorm + EMA, `--gen`, `--check` 지원 |
+| `cat_diffusion2.py` | v2. residual + self-attention U-Net(20.9M), 2단계 학습(동물 6종 사전학습 -> 고양이 미세조정) |
+| `colab_diffusion.ipynb` | v2를 Google Colab(GPU)에서 돌리는 노트북. 체크포인트는 Google Drive에 저장, 끊겨도 이어학습 |
 
 ## 사용법
 ```bash
@@ -38,9 +40,39 @@ Apple Silicon(mps) / CUDA / CPU 자동 선택.
 - **300에폭 결과** (`images/cat_gen64_ep300.png`): 절반 정도는 윤곽이 보이는 고양이, 나머지는 고양이 질감의 덩어리. 얼굴 세부는 거의 없음
 - **암기 검사** (`--check`): 생성 이미지 -> 최근접 학습 이미지 픽셀 L2 거리 평균 약 10.5,
   기준(처음 보는 test 고양이 -> 학습 이미지) 10.2. 비슷하므로 학습 이미지를 외우지 않고 새 이미지를 생성
-- 300에폭 이후 600에폭까지 이어서 학습 중 (결과는 아래에 추가 예정)
+- **600에폭 결과** (`images/cat_compare_300_600.png`, 왼쪽 300 / 오른쪽 600): 털 질감과 귀, 몸 윤곽이 있는 고양이가 조금 늘었지만 눈에 띄는 큰 개선은 아님.
+  loss는 0.031~0.033 그대로. 같은 설정으로 에폭만 늘리는 것은 수익이 작다고 판단 -> v2로 데이터/구조 변경
+- 600에폭 암기 검사: 생성 -> 최근접 학습 이미지 거리 7.2~12.1, 평균 약 10.2 (기준 10.2). 여전히 학습 이미지를 외우지 않음
+
+### 3. v2 (`cat_diffusion2.py`) - Colab T4 학습 결과
+v1 고양이 결과가 300~600에폭에서도 선명해지지 않아(loss는 0.031~0.033에서 정체) 데이터와 구조를 바꿈.
+- 구조: residual 블록 + 16x16/8x8/최저해상도 self-attention (v1에는 없었음. 전체 형태 인식 목적), SiLU, dropout 0.1. 20.9M 파라미터
+- 데이터: 고양이 5000장만 쓰던 것을 CIFAR-10 동물 6종(새, 고양이, 사슴, 개, 개구리, 말) 3만 장으로 먼저 학습, 이후 고양이로 미세조정 (DDPM 논문에는 없는 방식, 직접 시도해 본 가설)
+- 학습: lr warmup, gradient clipping, EMA warmup, `--amp`(CUDA fp16)
+
+**실제 학습 (Google Colab 무료 T4)**
+- 사전학습: 에폭당 약 130초. 계획은 40에폭이었지만 런타임이 끊겨 **25에폭**에서 멈춘 체크포인트를 사용 (loss 약 0.033)
+- 미세조정: 에폭당 약 20~25초. 런타임이 한 번 더 끊겼지만 Drive 체크포인트로 이어서 **150에폭** 완료 (loss 0.028~0.032, 마지막 0.0301)
+- 코드와 CIFAR 데이터, 체크포인트를 모두 Drive에 두면 끊겨도 마운트 후 같은 셀만 다시 실행하면 이어짐
+
+**결과** (`images/cat_v2_gen64.png`): v1(600에폭)이 고양이 질감 덩어리였던 것에 비해, 얼굴, 눈, 귀, 털 무늬가 구분되는 고양이가 확실히 늘었다. 털색(줄무늬, 흰색, 갈색, 검정)과 자세, 배경도 다양함. 여전히 형태가 뭉개진 샘플이 섞여 있음 (32x32, 학습 데이터 5000장의 한계로 추정).
+사전학습 단계가 얼마나 기여했는지는 사전학습 없는 v2와 따로 비교하지 않아 분리해서 말할 수 없음.
+
+**암기 검사** (`images/cat_v2_check.png`, 위: 생성 / 아래: 가장 가까운 학습 고양이): 생성 16장 -> 최근접 학습 이미지 거리 7.5~12.5, 평균 약 10.2.
+기준(처음 보는 test 고양이 -> 학습 이미지) 10.2와 같으므로 학습 이미지를 외우지 않고 새 이미지를 생성함 (v1과 동일한 결론).
+
+![v2 64장](images/cat_v2_gen64.png)
+![v2 암기 검사](images/cat_v2_check.png)
+
+```bash
+python cat_diffusion2.py --stage pretrain --amp
+python cat_diffusion2.py --stage finetune --amp
+python cat_diffusion2.py --stage finetune --gen 64
+python cat_diffusion2.py --stage finetune --check
+```
 
 ## 배운 점
 - 무조건부(unconditional) 모델이라 "무엇을 그려라" 지정 불가. 학습 데이터 분포에서 샘플링
 - 한 장만 학습하면 그 그림을 외움. 여러 장을 봐야 새 이미지를 생성
+- DDPM 논문의 CIFAR-10 모델은 10개 클래스 전체를 한 모델로 학습(클래스 구분 없는 무조건부). 고양이만은 LSUN Cat(256x256)에서 별도 모델
 - diffusion loss는 일찍 평평해져도 샘플 품질은 계속 좋아질 수 있음
